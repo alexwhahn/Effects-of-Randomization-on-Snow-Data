@@ -1,0 +1,623 @@
+---
+title: "Effects of Randomization on Snow Data"
+author: "Alex Hahnenberg"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+<style>
+p {
+  text-indent: 2em;
+}
+caption, .caption, figcaption {
+  color: black !important;
+  font-size: 16px !important;
+  font-weight: bold;
+}
+</style>
+
+
+```{r setup, include=FALSE}
+#hide code for report style output
+
+knitr::opts_chunk$set(
+  echo = FALSE,
+  results = "hide",
+  message = FALSE,
+  warning = FALSE,   
+  out.width = "100%",
+  fig.height = 8)
+```
+
+
+```{r}
+source("setup.R")
+```
+
+---
+
+## <u>Introduction</u>
+         
+Chile is a major agricultural provider, but many of these areas are semi-arid. The climate becomes more and more arid as one goes north and into the Atacama Desert along the Pacific shore. Which correlates with the semi-permanent high-pressure zone observed over the Pacific Ocean in this region. The water used for agricultural production, hydrological power generation, as well as municipal and domestic purposes, in Chile comes from the mountains and is derived mostly from snow melt. This water use dependency upon snow melt is much like here in Colorado, where the summertime stream flows depend largely upon the previous winter’s snow pack.
+  
+This study came about because of Professor Fassnacht becoming friends with some of the employees of the DGA or Chilean Water Resources Directorate on a trip to Chile a number of years ago. Through his networking and befriending the people at the DGA we have been lucky enough to have access to the data that they have been collecting for decades on the weather and climate in Chile. All the data had to be collected manually over almost 100 years, so there are a number of years with breaks in the data. The DGA simply did not have the employees or resources to regularly continue all of the data collection. Many of the data collection locations can only be accessed by helicopter during the winter. Also, going out in the snow, hiking and digging snow pits is quite difficult too. The fact that there is any data at all is a testament to the dedication of the people at the DGA that collected it. This data is not readily available, and is not posted online or anywhere else, and the only reason we had access to it is Professor Fassnacht and his networking efforts. Last year we had access to streamflow, precipitation and temperature data. Then more recently this year we received the snow course data. The snow course data has been of special interest, as snow load is a very good indicator of climate, and is a good representative of the water resources available from year to year.
+
+I have been working on researching climate-based environmental changes in Chile for a couple of years now with Professor Fassnacht and decided to base this r programming project upon that. The largest challenge in dealing with the snow course data from Chile is the fact that it was all manually collected over the roughly 50-year period that the data was compiled for. In Chile they did not have the benefit of having automated weather data collection like our SNOTEL stations here in Colorado. The nature of the difficulties in accessing the sites like Portillo, regularly reduced the data set to about only one day per month of data being collected over the 50-year period. In practice this gives only a maximum of roughly 12 data points per year. This lack of consistent data collection makes analyzing the long-term trends quite difficult.
+  
+---
+
+## <u>Methods</u>
+
+The most useful determination of snow load levels in any area comes from the snow water equivalent measurements or SWE data. The SWE data is therefore the data sets that I decided to do my analysis upon. To help determine the effects of the sporadic nature of the data collection at Portillo, I decided to take data from the Joe Wright SNOTEL station here in Colorado, and compare it to the data from Portillo. The Joe Wright SNOTEL station has regular daily data for many decades. Figure #1 below is a map of the location of the Joe Wright SNOTEL station in Colorado chosen to provide the daily data to perform the randomization upon. Then figure #2 below presents a map of Chile with the location of the Portillo snow course site marked as well. 
+
+Professor Fassnacht recommended I try using a Monte Carlo style simulation to determine the effects of randomization upon snow data. This meant randomly taking one day per month of data over a long time-period to see what effects this would have upon data trends. I was able to write a repeatable function in R studio that allowed me to randomize the data to only one day per month. I then took that function and ran it repetitively to give different random days of each month over the time-period. I re-ran the function 500 times to get a large set of differently randomized data points to determine how the randomization of the data would truly affect the overall trends.
+
+I then compared the data set of the randomized data to the whole data set of the daily data from the Joe Wright SNOTEL station. This allowed me to determine what differences in trends would be produced within the same data set by randomizing the data to one day per month over the whole time-period. Once I calculated the absolute bias as well as the percent bias from the randomization I applied the change to the Portillo data set. I decided that the use of a percent bias for correction would be more useful than an absolute measurement of the bias. This is due to that fact that in years with greater snow loads there were greater changes from the original data set. The correction applied was done in hopes of making the very sporadic Portillo data set more accurate by applying the calculated percent bias factor as a correction.
+
+I decided to dig as deeply into the randomized data set as possible, to further examine the effects of the data randomization. I examined why some years in the data set showed more changes from the randomization of the data than other years. To do this I looked at the way that the different timing and duration of peaks in the SWE levels coincided with differing changes in the trends as compared to the original full data set. 
+
+Then to complete my analysis I performed several other non-parametric trend detection tests upon the original Joe Wright data set and the randomized data set I generated. Then I also examined the original and biased Portillo data both. I performed a paired Wilcoxon test to compare the differences between the original data set and randomized data set to see if the change was statistically significant, or possibly just caused by random noise. I used the Sens Slope test to determine the rate of change within the data sets. The Mann Kendall test was performed to determine the direction and statistical significance of the trends in the different data sets. Then I also performed the Pettitt test on the data sets to determine if there were any step wise changes or breaks in the trends indicating a change at any point in time from one trend before to another after that point within the data sets.
+  
+---
+
+```{r}
+
+#map of colorado
+
+co_counties <- counties(state = "CO")
+
+colo_prj <- st_transform(co_counties, crs = 3857)
+
+colo_boundary <- st_union(colo_prj)
+
+
+
+basemap_raster <- get_tiles(colo_boundary, provider = "Esri.WorldImagery", 
+                            zoom = 8, crop = TRUE)
+
+basemap_masked <- mask(basemap_raster, vect(colo_boundary))
+
+
+
+joe_point <- data.frame(name = c("Joe Wright SNOTEL"),
+  long = c(-105.88747),
+  lat = c(40.53285))
+
+joe_sf <- st_as_sf(joe_point, coords = c("long", "lat"), crs = 4326)
+
+joe_sf <- st_transform(joe_sf, crs = 3857)
+
+
+
+tmap_mode("plot")
+```
+
+```{r, fig.height=6, fig.cap="Figure #1 above is a map of Colorado showing the Joe Wright SNOTEL station location."}
+tm_shape(basemap_masked) +
+  tm_rgb() +
+tm_shape(colo_prj) +
+  tm_borders(col = "white", lwd = 0.75)+ 
+tm_shape(joe_sf) +
+  tm_dots(fill = "red", col = "black", shape = 21, size = 0.7)+
+  tm_text("name", col = "white", just = "right", xmod = -4.2, size = 1) +
+  tm_compass(type = "arrow", position = tm_pos_in("left", "bottom"), size = 3.5,    text.color = "white") +
+  tm_title_out("Colorado and Joe Wright SNOTEL Station")
+```
+
+---
+
+```{r, fig.height=8, fig.cap="Figure #2 above is a map of Chile showing the Portillo snow course and data collection location."}
+#map of Chile
+
+chile <- ne_countries(country = "chile", scale = "medium", returnclass = "sf")
+
+
+
+portillo_point <- data.frame(name = c("Portillo Station"),
+                            long = c(-70.1108),
+                            lat = c(-32.84444))
+
+portillo_sf <- st_as_sf(portillo_point, coords = c("long", "lat"), crs = 4326)
+
+
+
+tmap_mode("plot")
+
+tm_shape(chile) +
+  tm_basemap("Esri.WorldImagery") +
+  tm_borders(col = "white", lwd = 0.8)+
+tm_shape(portillo_sf)+
+  tm_dots(fill = "red", col = "black", shape = 21, size = 0.7)+
+  tm_text("name", col = "white",just = "right", xmod = -3, size = 1) +
+  tm_compass(type = "arrow", position = tm_pos_in("left", "bottom"), size = 3.5,    text.color = "white") +
+  tm_layout(main.title = "Chile and Portillo Snow Monitoring Station",
+    main.title.position = "center")
+```
+
+
+```{r}
+#random sampling function
+
+joe_snotel <- read.csv("data\\joe_wright_snoteldata.csv")
+
+joe_snotel <- joe_snotel %>%
+  rename(SWE = `Snow.Water.Equivalent..in..Start.of.Day.Values`)
+
+
+joe_snotel <- joe_snotel %>%
+  select(Date, SWE)
+
+
+sample_one_day_per_month <- function(df, date_col = "Date", seed = 123)
+  df %>%
+    { set.seed(seed); . } %>%
+    mutate(
+      parsed_date = as.Date(.data[[date_col]], format = "%m/%d/%Y"),
+      year_month = floor_date(parsed_date, "month")) %>%
+    group_by(year_month) %>%
+    slice_sample(n = 1) %>%
+    ungroup() %>%
+    arrange(parsed_date) %>%
+    select(-parsed_date, -year_month)
+
+
+#testing the function
+
+result <- sample_one_day_per_month(joe_snotel, date_col = "Date")
+```
+
+```{r}
+#comparing the real data set against 500 randomized runs
+
+#convert to real dates and assign as water year
+
+joe_snotel <- joe_snotel %>%
+  mutate(parsed_date = as.Date(Date, format = "%m/%d/%Y"),
+    water_year = if_else(month(parsed_date) >= 10,
+                          year(parsed_date) + 1,
+                          year(parsed_date)))
+
+
+#True annual max SWE on whole data set
+
+true_annual_max <- joe_snotel %>%
+  group_by(water_year) %>%
+  summarise(true_max_swe = max(SWE, na.rm = TRUE)) %>%
+  ungroup()
+
+
+#Run the one-day-per-month function n_sim times, computing annual max SWE from each run
+
+n_sim <- 500
+
+sim_annual_max <- map_dfr(1:n_sim, function(i)
+  sample_one_day_per_month(joe_snotel, date_col = "Date", seed = i) %>%
+    mutate(parsed_date = as.Date(Date, format = "%m/%d/%Y"),
+      water_year = if_else(month(parsed_date) >= 10, year(parsed_date) + 1, year(parsed_date))) %>%
+    group_by(water_year) %>%
+    summarise(sampled_max_swe = max(SWE, na.rm = TRUE)) %>%
+    mutate(sim = i))
+
+
+#Summarize simulated max SWE per year across all 500 runs
+
+sim_summary <- sim_annual_max %>%
+  group_by(water_year) %>%
+  summarise(sim_mean_max   = mean(sampled_max_swe, na.rm = TRUE),
+    sim_ci_lower   = quantile(sampled_max_swe, 0.025, na.rm = TRUE),
+    sim_ci_upper   = quantile(sampled_max_swe, 0.975, na.rm = TRUE))
+
+
+#Combine true and simulated into one DF for plotting
+
+comparison <- true_annual_max %>%
+  left_join(sim_summary, by = "water_year")
+
+
+#Examine the bias or underestimation
+
+comparison <- comparison %>%
+  mutate(bias = sim_mean_max - true_max_swe,
+    pct_bias = (sim_mean_max - true_max_swe) / true_max_swe * 100)
+
+
+avg_bias <- mean(comparison$bias, na.rm = TRUE)      
+
+avg_pct_bias <- mean(comparison$pct_bias, na.rm = TRUE)
+
+cat("Average absolute bias:", round(avg_bias, 3), "inches\n")
+cat("Average percent bias: ", round(avg_pct_bias, 3), "%\n")
+
+```
+
+```{r}
+#Peak timing or month of true annual peak
+
+peak_timing <- joe_snotel %>%
+  mutate(parsed_date = as.Date(Date, format = "%m/%d/%Y"),
+    water_year = if_else(month(parsed_date) >= 10, year(parsed_date) + 1, year(parsed_date))) %>%
+  group_by(water_year) %>%
+  slice_max(SWE, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  select(water_year, peak_date = parsed_date) %>%
+  mutate(peak_month = month(peak_date, label = TRUE))
+
+
+#Peak sharpness or % of days in peak month near the max
+
+peak_sharpness <- joe_snotel %>%
+  mutate(parsed_date = as.Date(Date, format = "%m/%d/%Y"),
+    water_year = if_else(month(parsed_date) >= 10, year(parsed_date) + 1, year(parsed_date)),
+    year_month = floor_date(parsed_date, "month")) %>%
+  group_by(water_year) %>%
+  mutate(annual_max = max(SWE, na.rm = TRUE)) %>%
+  filter(year_month == floor_date(parsed_date[which.max(SWE)], "month")) %>%
+  group_by(water_year) %>%
+  summarise(
+    days_near_peak = sum(SWE >= 0.9 * annual_max, na.rm = TRUE),
+    days_in_peak_month = n()) %>%
+  mutate(pct_days_near_peak = days_near_peak / days_in_peak_month)
+
+
+#Combine everything, adding BOTH absolute and percent bias
+
+comparison_full <- comparison %>%
+  left_join(peak_timing, by = "water_year") %>%
+  left_join(peak_sharpness, by = "water_year") %>%
+  mutate(pct_bias = (sim_mean_max - true_max_swe) / true_max_swe * 100)
+```
+
+```{r}
+#Table: 10 worst bias years, showing inches AND percent together
+
+worst_bias_table <- comparison_full %>%
+  arrange(bias) %>%
+  select(water_year, true_max_swe, sim_mean_max, bias, pct_bias, peak_month, pct_days_near_peak) %>%
+  head(10) %>%
+  rename(
+    "Water Year" = water_year,
+    "True Max (in)" = true_max_swe,
+    "Simulated Max (in)" = sim_mean_max,
+    "Bias (in)" = bias,
+    "Bias (%)" = pct_bias,
+    "Peak Month" = peak_month,
+    "% Days Near Peak" = pct_days_near_peak)
+```
+
+```{r}
+#examine does a sharper peak predict larger underestimation?
+
+cor_result <- cor.test(comparison_full$pct_days_near_peak, comparison_full$bias)
+
+
+#correlation test does a sharper peak predict larger underestimation?
+
+cor_peak_table <- data.frame(
+  Comparison = "Peak Sharpness (% Days Near Peak) vs. Bias",
+  Correlation = cor_result$estimate,
+  t_statistic = cor_result$statistic,
+  df = cor_result$parameter,
+  P_Value = cor_result$p.value,
+  CI_Lower = cor_result$conf.int[1],
+  CI_Upper = cor_result$conf.int[2])
+```
+
+```{r}
+
+#Portillo station data with estimated %bias from Joe Wright SNOTEL Station applied
+
+portillo<- read.csv("data\\portillo_max.csv")
+
+
+pct_bias <- 7.45
+
+
+biased_portillo <- portillo %>%
+  mutate(biased_max = max_in * (1 + pct_bias / 100))
+```
+
+```{r}
+#Mann Whitney Wilcoxon test on original and randomized data sets
+
+joe_wilcox<- wilcox.test(comparison$true_max_swe, comparison$sim_mean_max, 
+                          paired = TRUE)
+joe_wilcox
+
+```
+
+```{r}
+#sens slope on the data sets
+
+portillo_slope<- sens.slope(portillo$max_in)
+portillo_slope
+
+
+biased_portillo_slope<- sens.slope(biased_portillo$biased_max)
+biased_portillo_slope
+
+
+joe_true_max_slope<- sens.slope(true_annual_max$true_max_swe)
+joe_true_max_slope
+
+
+joe_sim_slope<- sens.slope(sim_summary$sim_mean_max)
+joe_sim_slope
+```
+
+```{r}
+#mann kendall test
+
+portillo_mann<- mk.test(portillo$max_in)
+portillo_mann
+
+
+biased_portillo_mann<- mk.test(biased_portillo$max_in)
+biased_portillo_mann
+
+
+joe_true_max_mann<- mk.test(true_annual_max$true_max_swe)
+joe_true_max_mann
+
+
+joe_sim_mann<- mk.test(sim_summary$sim_mean_max)
+joe_sim_mann
+```
+
+```{r}
+#pettitt test for stepwise change detection
+
+portillo_pettitt<- pettitt.test(portillo$max_in)
+portillo_pettitt
+
+
+biased_portillo_pettitt<- pettitt.test(biased_portillo$biased_max)
+biased_portillo_pettitt
+
+
+joe_true_max_pettitt<- pettitt.test(true_annual_max$true_max_swe)
+joe_true_max_pettitt
+
+
+joe_sim_pettitt<- pettitt.test(sim_summary$sim_mean_max)
+joe_sim_pettitt
+```
+
+```{r}
+
+#non-parametric test tables
+
+#Mann Whitney Wilcoxon results
+
+wilcox_table <- data.frame(
+  Test = "Wilcoxon Signed-Rank (Paired)",
+  Dataset = "Joe Wright: True Annual Max vs. Simulated Annual Max",
+  Statistic = joe_wilcox$statistic,
+  P_Value = format.pval(joe_wilcox$p.value, digits = 3, eps = 0.0001))
+
+
+#Sens Slope results
+
+sens_table <- data.frame(
+  Dataset = c("Portillo (Original)", "Portillo (Biased)", 
+              "Joe Wright (True Max)", "Joe Wright (Simulated Max)"),
+  Sens_Slope = c(portillo_slope$estimates, 
+                 biased_portillo_slope$estimates,
+                 joe_true_max_slope$estimates, 
+                 joe_sim_slope$estimates),
+  P_Value = c(portillo_slope$p.value, 
+              biased_portillo_slope$p.value,
+              joe_true_max_slope$p.value, 
+              joe_sim_slope$p.value))
+
+
+#Mann Kendall results
+
+mk_table <- data.frame(
+  Dataset = c("Portillo (Original)", "Portillo (Biased)", 
+              "Joe Wright (True Max)", "Joe Wright (Simulated Max)"),
+  Tau = c(portillo_mann$estimates["tau"], 
+          biased_portillo_mann$estimates["tau"],
+          joe_true_max_mann$estimates["tau"], 
+          joe_sim_mann$estimates["tau"]),
+  P_Value = c(portillo_mann$p.value, 
+              biased_portillo_mann$p.value,
+              joe_true_max_mann$p.value, 
+              joe_sim_mann$p.value))
+
+
+#Pettitt test results
+
+pettitt_table <- data.frame(
+  Dataset = c("Portillo (Original)", "Portillo (Biased)", 
+              "Joe Wright (True Max)", "Joe Wright (Simulated Max)"),
+  Change_Point_Year = c(2009, 
+                          2009,
+                          2000, 
+                          2000),
+  P_Value = c(portillo_pettitt$p.value, 
+              biased_portillo_pettitt$p.value,
+              joe_true_max_pettitt$p.value, 
+              joe_sim_pettitt$p.value))
+
+```
+
+---
+
+## <u>Results</u>
+
+The results of my analysis of the data randomization are very interesting and enlightening. The randomization of the daily Joe Wright SNOTEL data showed some very concrete and statistically significant patterns. The randomization of the data was showed to cause on average a 1.90 inch decrease in SWE or a 7.45 percent decrease in SWE statistics. This is due to the highest peaks in the data, which only lasted for a few days sometimes especially in the spring months, being cut off or missed. This caused some of the largest peaks of SWE levels to be missed when the data was randomized to only one day per month. This aspect of randomizing the data is what caused the underestimation. A plotted visual comparison of the full daily data set of max SWE from the Joe Wright SNOTEL station is presented in figure #3 below, along with the results of the 500 simulated runs randomizing the data. The way that the data set of the lower simulated values closely follows the higher values shows that there was a consistent underestimation throughout the randomized data set. The calculated -7.45 percent bias was applied as a positive correction to the Portillo data and plotted below in figure #4.
+  
+---
+
+```{r, fig.height=6, fig.cap="Figure #3 above shows a plot of the true annual max SWE at the Joe Wright SNOTEL station along with the simulated annual max which is an average of the 500 randomized runs. This figure shows the underestimation of the SWE values introduced by randomizing the data."}
+
+#Plot true annual max vs. simulated annual max, with confidence interval band
+
+ggplot(comparison, aes(x = water_year)) +
+  geom_ribbon(aes(ymin = sim_ci_lower, ymax = sim_ci_upper),
+              fill = "steelblue", alpha = 0.25) +
+  geom_line(aes(y = sim_mean_max, color = "Simulated (1 day/month)"),
+            linewidth = 0.8) +
+  geom_line(aes(y = true_max_swe, color = "True (full data)"),
+            linewidth = 0.8) +
+  geom_point(aes(y = true_max_swe, color = "True (full data)"), size = 1.5) +
+  scale_color_manual(values = c("True (full data)" = "red",
+                                 "Simulated (1 day/month)" = "steelblue")) +
+  labs(
+    title = "Annual Max SWE at Joe Wright SNOTEL Station: \n True vs. Simulated One-Day-Per-Month Sampling \n Shaded band = 95% range across 500 random samples",
+    x = "Water Year",
+    y = "Max SWE (in)",
+    color = NULL) +
+  theme_minimal() +
+  theme(legend.position = "top",
+        plot.title = element_text(hjust = 0.5),
+        panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8))
+```
+
+---
+
+```{r, fig.height=6, fig.cap="Figure #4 above shows the Portillo station data with a 7.45% bias applied. The bias was calculated from the Joe Wright SNOTEL data randomization. The bias was applied as a positive correction due to the simulation bias predicting an underestimation from the randomization."}
+
+#Portillo station data with %bias added plot
+
+ggplot(biased_portillo, aes(x = year)) +
+  geom_point(aes(y = max_in, color = "Original")) +
+  geom_smooth(aes(y = max_in, color = "Original"), linewidth = 0.8, se = FALSE) +
+  geom_point(aes(y = biased_max, color = "Biased")) +
+  geom_smooth(aes(y = biased_max, color = "Biased"), linewidth = 0.8, se = FALSE)+
+  scale_color_manual(values = c("Original" = "steelblue", "Biased" = "red")) +
+  labs(title = "Yearly Max SWE at Portillo Site, \n With and Without Estimated % Bias",
+x = "Year",
+y = "Max SWE in Inches") +
+  theme_minimal() +
+  theme(legend.position = "top", plot.title = element_text(hjust = 0.5),    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8))
+
+```
+
+---
+
+The peaks seen in the randomized data were steeper and showed greater bias in the spring months of March through May. This is due to the peaks being shorter in duration during spring months, as there are warmer temperatures in the springtime than in the colder winter months, therefore the snow tends to melt more quickly. This shorter duration of the peak SWE levels in the spring months leads to the peaks being missed more often by the randomization of days recorded, as well as the spring months introducing a greater bias because of this. To demonstrate the way that the spring months had greater bias, results from the most significant years are presented in table #1 below. Also, figure #5 below shows a plot of the absolute bias vs the proportion of days in the month near the peak SWE measurement. The fewer days per month that occurred near the peak SWE measurement lead to a more visible negative bias, this can be seen from the red trend line added to the scatter plot. Then the box plot in figure #6 is presented as well to help support the finding that the warmer spring months introduced greater negative bias to the randomized data set than the other colder months of the winter season.
+
+---
+
+```{r, results='asis'}
+
+kable(worst_bias_table, digits = 2, caption = "Ten Years with Largest Underestimation of Max SWE (Absolute and Percent Bias)")
+```
+
+Table #1 above shows the 10 years with the greatest bias in inches and the highest percent underestimations of SWE.
+
+---
+
+```{r, fig.height=6, fig.cap="Figure #5 above shows how having a sharper peak in SWE or a shorter duration of that peak coincides with a greater effect on the absolute bias or underestimation of the data."}
+
+#Plot: does a sharper peak predict larger underestimation?
+
+ggplot(comparison_full, aes(x = pct_days_near_peak, y = bias)) +
+  geom_point(size = 2, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE, color = "firebrick") +
+  labs(title = "Sharper SWE Peaks Predict Larger Underestimation",
+    subtitle = paste0("r = ", round(cor_result$estimate, 3), 
+                       ", p = ", format.pval(cor_result$p.value, digits = 3)),
+    x = "Proportion of Days in Peak Month Near Annual Max (within 90%)",
+    y = "Bias (Simulated - True, in)") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8))
+```
+
+---
+
+```{r, fig.height=6, fig.cap="Figure #6 above shows a boxplot with the proportion of days each month near the peak SWE measurement represented for each month. It is apparent from the boxplot that the spring months introduce greater bias. This is due to fewer days per month being near the peak snow measurements because the snow melts faster and lasts for a shorter duration in the warmer spring months."}
+
+#peak sharpness by month in boxplot to show that spring months introduce more bias
+
+ggplot(comparison_full, aes(x = peak_month, y = pct_days_near_peak)) +
+  geom_boxplot(fill = "steelblue", alpha = 0.6) +
+  labs(
+    title = "Peak Sharpness by Month",
+    x = "Month True Peak Occurred",
+    y = "Proportion of Days Near Peak") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8))
+```
+
+---
+
+This next portion of the results section of this report includes some tables presenting the results of the non-parametric tests performed on the data sets. The objective of these tests is to determine the statistical significance, or lack thereof, of the analysis of the randomization test. 
+  
+The Wilcoxon Signed Rank test below in table #2 has a very high V statistic and very low P-value. This proves that the difference between the max SWE values from the original data set and the biased values from the randomized data set is very much statistically significant.
+
+The Sens's slope test results are presented below in table #3. The slight decrease seen at the Portillo site is not very significant due to high P-values. Then the somewhat steeper slope of decrease observed for the Joe Wright SNOTEL station have P-values less than 0.05 therefore show statistically significant decreases in SWE max values over the time period, for both the original data set and the simulated one as well.
+
+The Mann-Kendall trend test results are shown below in table #4. The Tau values are all fairly close to each other and the represent the presence of weak decreasing trends in the four data sets. The Portillo P-values for the original and biased data sets are greater than 0.05 which means that the weak decreasing trends detected are not statistically significant. Then the P-values for the Joe Wright data for both the true and simulated max values show a statistically significant trend for both. Granted the trends are weak, and the P values are not far below 0.05. However, the Tau and P values suggest the trends at the Joe Wright SNOTEL station are real although fairly weak. 
+
+Table #5 below shows the results of the Pettitt change-point tests on our 4 main data sets. The Portillo site shows a fairly significant change in trends from before 2009 to after 2009. This is not a surprise. Professor Fassnacht and I have noticed a definite change in trends around 2009-2010 in almost all of the data from Chile that we have analyzed from around 30 different snow and weather monitoring stations. The Joe Wright SNOTEL station has relatively high P-values for the change point in trends that may have been detected in 2000. This indicates that there were no statistically significant breaks in trends detected at the Joe Wright station.
+
+---
+
+```{r, results='asis'}
+
+#show each table for non-parametric tests as part of results section
+
+kable(wilcox_table, digits = 4, caption = "Wilcoxon Signed-Rank Test: True vs. Simulated SWE")
+```
+
+Table#2: This table shows the results of the Wilcoxon Signed-Rank test.
+
+---
+
+```{r, results='asis'}
+
+kable(sens_table, digits = 4, caption = "Sen's Slope Test Results")
+```
+
+Table #3: This table shows the results of the Sen's slope Estimate tests.
+
+---
+
+```{r, results='asis'}
+
+kable(mk_table, digits = 4, caption = "Mann-Kendall Trend Test Results")
+```
+
+Table #4: This table shows the results of the Mann Kendall tests.
+
+---
+
+```{r, results='asis'}
+
+kable(pettitt_table, digits = 4, caption = "Pettitt's Change-Point Test Results")
+```
+
+Table #5: This table shows the results of the Pettitt's Change Point tests.
+
+---
+
+## <u>Conclusion:</u>
+
+The analysis of these results has shown that there is a definite effect of randomizing the days which SWE data is collected for. The bias introduced by the randomization leads to a statistically significant decrease in the SWE values. The absolute bias was an average of -1.90 inches or -7.45%. This is due to the tops of the peaks in the data values being lost with the randomization of the data. This is especially true in the spring months where the SWE peak values are shorter lived due to warmer temperatures. It could possibly be helpful to apply a positive bias correction to a snow data collection site like Portillo where the data collected is so sporadic. In the future I plan to analyze the effects of data randomization at other SNOTEL sites where there is regular daily data. The code used for the analysis here in R studio lends itself to being used for this purpose. This is the advantage of using functions in R, as one can simply import another data set to be used with the same function to repeat the process as many times as one could wish. The results of the other non-parametric tests performed in this analysis are also quite useful. I plan to repeat those tests on all of the other data sets for around 19 other snow course collection sites in Chile that we have data for.
+
+So in my research the last couple of years, there have been some statistically significant long-term decreasing trends observed in the snow, precipitation, and stream flow data collected, with high flows in spring coming sooner and ending earlier both. Also, there were long-term increases in the temperatures measured in the region of interest in Chile as well. It is possible that these changes are related to ongoing global climate changes, but that is not certain and these observations could be of a more regional nature. However, these changes have had a definite effect on the agricultural productivity in Chile with decreases in precipitation and snow causing stress upon the water supply system that the farmers of the region depend on.
+
+---
+
+## <u>References:</u>
+
+Felipe Perze Peredo
+Dirección General de Aguas, 
+Santiago, Chile
+ 
+Freddy Saavedra
+Universidad de Playa Ancha, 
+Valparaíso, Chile
+
+---
+
+## <u>Code Appendix:</u>
+
+```{r ref.label=knitr::all_labels(), echo=TRUE, eval=FALSE}
+
+```
