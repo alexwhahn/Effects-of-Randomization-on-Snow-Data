@@ -1,8 +1,10 @@
 ---
 title: "Effects of Randomization on Snow Data"
 author: "Alex Hahnenberg"
-date: "`r Sys.Date()`"
-output: html_document
+date: '`r Sys.Date()`'
+output:
+  html_document: default
+  pdf_document: default
 ---
 
 <style>
@@ -101,6 +103,7 @@ tm_shape(joe_sf) +
   tm_dots(fill = "red", col = "black", shape = 21, size = 0.7)+
   tm_text("name", col = "white", just = "right", xmod = -4.2, size = 1) +
   tm_compass(type = "arrow", position = tm_pos_in("left", "bottom"), size = 3.5,    text.color = "white") +
+  tm_scalebar(position = tm_pos_in("center", "bottom"), text.color = "white") +
   tm_title_out("Colorado and Joe Wright SNOTEL Station")
 ```
 
@@ -130,6 +133,7 @@ tm_shape(portillo_sf)+
   tm_dots(fill = "red", col = "black", shape = 21, size = 0.7)+
   tm_text("name", col = "white",just = "right", xmod = -3, size = 1) +
   tm_compass(type = "arrow", position = tm_pos_in("left", "bottom"), size = 3.5,    text.color = "white") +
+  tm_scalebar(position = tm_pos_in("center", "bottom"), text.color = "white") +
   tm_layout(main.title = "Chile and Portillo Snow Monitoring Station",
     main.title.position = "center")
 ```
